@@ -1,0 +1,10 @@
+{
+  "name": "bh-city-discord-bot",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Bot oficial BH CITY RP - cadastro, tickets, corregedoria, corporações, influenciadores e logs",
+  "main": "src/bot.js",
+  "scripts": {"prestart":"node src/deploy-commands.js", "start":"node src/bot.js", "deploy":"node src/deploy-commands.js", "check":"node --check src/bot.js && node --check src/config.js && node --check src/deploy-commands.js"},
+  "engines": {"node": ">=20.0.0"},
+  "dependencies": {"discord.js":"^14.25.1","dotenv":"^16.4.7"}
+}
