@@ -1,0 +1,23 @@
+BH CITY BOT 4.0.0
+
+INCLUI
+- Painel de tickets com dúvida, suporte e denúncia; canal privado por usuário e botão fechar.
+- Cadastro por formulário; encaminha dados ao canal interno e libera o cargo Cidadão, removendo Não Verificado.
+- Painel Solicitar Cargo; pedidos de PMMG, PRF, Exército Brasileiro, PCMG e CBMMG vão para análise; equipe aprova/recusa por botões.
+- /configurar cria/atualiza categorias, cargos e painéis sem duplicar as mensagens registradas.
+- /ping.
+- Registros locais persistentes em DATA_DIR (recomendado Volume Railway montado em /data).
+
+INSTALAÇÃO
+1. Extraia o ZIP. Envie o CONTEÚDO da pasta bhcity-bot-novo para a raiz do repositório GitHub, mantendo a pasta src.
+2. Mantenha no Railway as variáveis DISCORD_TOKEN, CLIENT_ID, GUILD_ID. Configure DATA_DIR=/data e monte um Volume Railway em /data.
+3. No Discord Developer Portal, habilite Server Members Intent.
+4. Convide o bot com scopes bot e applications.commands e permissões Manage Roles, Manage Channels, View Channels, Send Messages, Read Message History, Embed Links.
+5. No servidor, deixe o cargo do bot acima dos cargos que ele precisa atribuir/remover.
+6. Aguarde o deploy. Execute /configurar no servidor.
+
+IMPORTANTE
+- Não apague variáveis do Railway.
+- O bot precisa ter permissão para criar canais/cargos e gerenciar cargos.
+- O cargo do bot deve ficar acima de Cidadão, Não Verificado, Equipe e cargos das corporações.
+- O código foi validado sintaticamente, mas precisa ser conectado e testado no seu servidor Discord; não é possível garantir permissões/configuração externa daqui.
