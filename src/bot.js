@@ -15,8 +15,6 @@ const {
   EmbedBuilder
 } = require('discord.js');
 
-const config = require('./config');
-
 const client = new Client({
   intents: [GatewayIntentBits.Guilds]
 });
@@ -25,6 +23,11 @@ const commands = [
   new SlashCommandBuilder()
     .setName('ping')
     .setDescription('Verifica se o BH CITY está online'),
+
+  new SlashCommandBuilder()
+    .setName('configurar')
+    .setDescription('Verifica a configuração do BH CITY')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
 
   new SlashCommandBuilder()
     .setName('cadastro')
@@ -39,6 +42,8 @@ const STAFF_ROLES = [
 ];
 
 function isStaff(member) {
+  if (!member || !member.roles) return false;
+
   return STAFF_ROLES.some(name =>
     member.roles.cache.some(role => role.name === name)
   );
@@ -58,13 +63,31 @@ client.once('ready', () => {
 
 client.on('interactionCreate', async interaction => {
   try {
-
     // COMANDOS
     if (interaction.isChatInputCommand()) {
 
       if (interaction.commandName === 'ping') {
         return interaction.reply({
           content: '🏙️ BH CITY está online!',
+          ephemeral: true
+        });
+      }
+
+      if (interaction.commandName === 'configurar') {
+        if (interaction.guild.ownerId !== interaction.user.id) {
+          return interaction.reply({
+            content: '⛔ Somente o proprietário do servidor pode usar este comando.',
+            ephemeral: true
+          });
+        }
+
+        return interaction.reply({
+          content:
+            '🏙️ **BH CITY — CONFIGURAÇÃO**\n\n' +
+            '✅ O bot está funcionando.\n' +
+            '✅ O comando foi registrado.\n' +
+            '✅ A estrutura existente do servidor foi preservada.\n\n' +
+            '⚠️ A reconstrução automática de canais está desativada nesta versão para evitar exclusões acidentais.',
           ephemeral: true
         });
       }
@@ -148,7 +171,7 @@ client.on('interactionCreate', async interaction => {
         '📥・fila-de-cadastros'
       );
 
-      if (!queue || !queue.isTextBased()) {
+      if (!queue || !queue.isTextBased() || !queue.messages) {
         return interaction.editReply(
           '❌ A fila de cadastros não foi encontrada. Avise a administração.'
         );
@@ -194,22 +217,25 @@ client.on('interactionCreate', async interaction => {
         })
         .setTimestamp();
 
+      const sentMessage = await queue.send({
+        embeds: [embed]
+      });
+
       const buttons = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
-          .setCustomId(`cadastro_aprovar:${interaction.user.id}`)
+          .setCustomId(`cadastro_aprovar:${interaction.user.id}:${sentMessage.id}`)
           .setLabel('Aprovar')
           .setEmoji('✅')
           .setStyle(ButtonStyle.Success),
 
         new ButtonBuilder()
-          .setCustomId(`cadastro_reprovar:${interaction.user.id}`)
+          .setCustomId(`cadastro_reprovar:${interaction.user.id}:${sentMessage.id}`)
           .setLabel('Reprovar')
           .setEmoji('❌')
           .setStyle(ButtonStyle.Danger)
       );
 
-      await queue.send({
-        embeds: [embed],
+      await sentMessage.edit({
         components: [buttons]
       });
 
@@ -230,12 +256,56 @@ client.on('interactionCreate', async interaction => {
         });
       }
 
-      const userId = interaction.customId.split(':')[1];
-      const member = await interaction.guild.members.fetch(userId).catch(() => null);
+      const [, userId, messageId] = interaction.customId.split(':');
+
+      if (!userId || !messageId) {
+        return interaction.reply({
+          content: '❌ Identificação do cadastro inválida.',
+          ephemeral: true
+        });
+      }
+
+      const member = await interaction.guild.members
+        .fetch(userId)
+        .catch(() => null);
 
       if (!member) {
         return interaction.reply({
           content: '❌ Não foi possível encontrar esse membro no servidor.',
+          ephemeral: true
+        });
+      }
+
+      const queue = await findChannel(
+        interaction.guild,
+        '📥・fila-de-cadastros'
+      );
+
+      if (!queue || !queue.isTextBased() || !queue.messages) {
+        return interaction.reply({
+          content: '❌ Fila de cadastros não encontrada.',
+          ephemeral: true
+        });
+      }
+
+      const target = await queue.messages
+        .fetch(messageId)
+        .catch(() => null);
+
+      if (!target || !target.embeds[0]) {
+        return interaction.reply({
+          content: '❌ Cadastro original não encontrado.',
+          ephemeral: true
+        });
+      }
+
+      const currentStatus = target.embeds[0].fields.find(
+        field => field.name === '📌 Situação'
+      );
+
+      if (!currentStatus || currentStatus.value !== 'Aguardando análise') {
+        return interaction.reply({
+          content: '⚠️ Este cadastro já foi analisado.',
           ephemeral: true
         });
       }
@@ -253,18 +323,21 @@ client.on('interactionCreate', async interaction => {
 
       await member.roles.add(citizenRole);
 
-      const oldEmbed = EmbedBuilder.from(interaction.message.embeds[0]);
-
-      oldEmbed
+      const embed = EmbedBuilder.from(target.embeds[0])
         .setColor(0x2ecc71)
         .spliceFields(5, 1, {
           name: '📌 Situação',
           value: `✅ Aprovado por ${interaction.user.tag}`
         });
 
-      await interaction.update({
-        embeds: [oldEmbed],
+      await target.edit({
+        embeds: [embed],
         components: []
+      });
+
+      await interaction.reply({
+        content: '✅ Cadastro aprovado e cargo de cidadão atribuído.',
+        ephemeral: true
       });
 
       await member.send(
@@ -286,10 +359,17 @@ client.on('interactionCreate', async interaction => {
         });
       }
 
-      const userId = interaction.customId.split(':')[1];
+      const [, userId, messageId] = interaction.customId.split(':');
+
+      if (!userId || !messageId) {
+        return interaction.reply({
+          content: '❌ Identificação do cadastro inválida.',
+          ephemeral: true
+        });
+      }
 
       const modal = new ModalBuilder()
-        .setCustomId(`cadastro_justificativa:${userId}`)
+        .setCustomId(`cadastro_justificativa:${userId}:${messageId}`)
         .setTitle('Reprovar cadastro');
 
       const motivo = new TextInputBuilder()
@@ -320,38 +400,49 @@ client.on('interactionCreate', async interaction => {
 
       await interaction.deferReply({ ephemeral: true });
 
-      const userId = interaction.customId.split(':')[1];
+      const [, userId, messageId] = interaction.customId.split(':');
       const motivo = interaction.fields.getTextInputValue('motivo');
 
-      const member = await interaction.guild.members.fetch(userId).catch(() => null);
+      if (!userId || !messageId) {
+        return interaction.editReply(
+          '❌ Identificação do cadastro inválida.'
+        );
+      }
 
-      const oldEmbed = EmbedBuilder.from(
-        interaction.message?.embeds?.[0] || new EmbedBuilder()
-      );
-
-      // A mensagem original é localizada na fila pelo ID do usuário.
       const queue = await findChannel(
         interaction.guild,
         '📥・fila-de-cadastros'
       );
 
-      if (!queue || !queue.isTextBased()) {
-        return interaction.editReply('❌ Fila de cadastros não encontrada.');
+      if (!queue || !queue.isTextBased() || !queue.messages) {
+        return interaction.editReply(
+          '❌ Fila de cadastros não encontrada.'
+        );
       }
 
-      const messages = await queue.messages.fetch({ limit: 100 });
+      const target = await queue.messages
+        .fetch(messageId)
+        .catch(() => null);
 
-      const target = messages.find(message =>
-        message.embeds.some(embed =>
-          embed.footer?.text?.includes(`ID ${userId}`)
-        )
-      );
-
-      if (!target) {
+      if (!target || !target.embeds[0]) {
         return interaction.editReply(
           '❌ Não encontrei o cadastro original na fila.'
         );
       }
+
+      const currentStatus = target.embeds[0].fields.find(
+        field => field.name === '📌 Situação'
+      );
+
+      if (!currentStatus || currentStatus.value !== 'Aguardando análise') {
+        return interaction.editReply(
+          '⚠️ Este cadastro já foi analisado.'
+        );
+      }
+
+      const member = await interaction.guild.members
+        .fetch(userId)
+        .catch(() => null);
 
       const embed = EmbedBuilder.from(target.embeds[0])
         .setColor(0xe74c3c)
@@ -375,13 +466,16 @@ client.on('interactionCreate', async interaction => {
         ).catch(() => {});
       }
 
-      return interaction.editReply('✅ Reprovação registrada com sucesso.');
+      return interaction.editReply(
+        '✅ Reprovação registrada com sucesso.'
+      );
     }
 
   } catch (error) {
     console.error('Erro na interação:', error);
 
-    const message = '❌ Ocorreu um erro ao processar esta ação. Consulte os logs do bot.';
+    const message =
+      '❌ Ocorreu um erro ao processar esta ação. Consulte os logs do bot.';
 
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp({
@@ -403,7 +497,9 @@ async function start() {
   const guildId = process.env.GUILD_ID;
 
   if (!token || !clientId || !guildId) {
-    throw new Error('Variáveis do Discord não configuradas no Railway.');
+    throw new Error(
+      'Variáveis do Discord não configuradas no Railway.'
+    );
   }
 
   const rest = new REST({ version: '10' }).setToken(token);
