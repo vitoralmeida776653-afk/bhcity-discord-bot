@@ -6,8 +6,7 @@ const {
   REST,
   Routes,
   PermissionFlagsBits,
-  ChannelType,
-  OverwriteType
+  ChannelType
 } = require('discord.js');
 
 const config = require('./config');
@@ -30,7 +29,7 @@ const commands = [
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 client.once('ready', () => {
-  console.log(`BH CITY conectado como ${client.user.tag}`);
+  console.log(`🏙️ BH CITY conectado como ${client.user.tag}`);
 });
 
 client.on('interactionCreate', async interaction => {
@@ -45,22 +44,22 @@ client.on('interactionCreate', async interaction => {
 
   if (interaction.commandName !== 'configurar') return;
 
-  if (interaction.user.id !== interaction.guild.ownerId) {
+  if (interaction.guild.ownerId !== interaction.user.id) {
     return interaction.reply({
-      content: '⛔ Somente o dono do servidor pode reconstruir o BH CITY.',
+      content: '⛔ Somente o dono do servidor pode executar este comando.',
       ephemeral: true
     });
   }
 
   await interaction.reply({
-    content: '🏗️ Reconstruindo o BH CITY. Aguarde...',
+    content: '🏗️ Iniciando a reconstrução do BH CITY...',
     ephemeral: true
   });
 
   const guild = interaction.guild;
 
   try {
-    // Criar ou localizar cargos
+    // 1. Criar cargos
     const roles = {};
 
     for (const item of config.roles) {
@@ -69,20 +68,27 @@ client.on('interactionCreate', async interaction => {
       if (!role) {
         role = await guild.roles.create({
           name: item.name,
-          reason: 'Configuração oficial BH CITY'
+          reason: 'Estrutura oficial do BH CITY'
         });
       }
 
       roles[item.name] = role;
-      await sleep(350);
+      await sleep(300);
     }
 
-    const everyone = guild.roles.everyone;
-
+    // 2. Identificar cargos administrativos e corporativos
     const owner = roles['👑 Dono do Jogo'];
     const secretary = roles['🏛️ Secretário de Segurança Pública'];
     const admin = roles['⚙️ Administrador Geral'];
     const moderator = roles['🛡️ Moderador Geral'];
+
+    const staffRoles = [owner, admin, moderator].filter(Boolean);
+
+    const managementRoles = [
+      owner,
+      secretary,
+      admin
+    ].filter(Boolean);
 
     const policeRoles = config.roles
       .filter(r => r.name.startsWith('🚔 PMMG |'))
@@ -96,16 +102,19 @@ client.on('interactionCreate', async interaction => {
       .filter(r => r.name.startsWith('🪖 EB |'))
       .map(r => roles[r.name]);
 
-    const staffRoles = [owner, admin, moderator].filter(Boolean);
-    const managementRoles = [owner, secretary, admin].filter(Boolean);
+    const everyone = guild.roles.everyone;
 
-    function permissionsFor(categoryName) {
-      const overwrites = [
+    // 3. Configurar permissões das categorias
+    function getCategoryPermissions(name) {
+      const permissions = [
         {
           id: everyone.id,
           deny: [PermissionFlagsBits.ViewChannel]
-        },
-        ...staffRoles.map(role => ({
+        }
+      ];
+
+      for (const role of staffRoles) {
+        permissions.push({
           id: role.id,
           allow: [
             PermissionFlagsBits.ViewChannel,
@@ -113,136 +122,166 @@ client.on('interactionCreate', async interaction => {
             PermissionFlagsBits.ReadMessageHistory,
             PermissionFlagsBits.ManageChannels
           ]
-        }))
-      ];
+        });
+      }
 
-      const allowRoles = (list, send = true) => {
-        for (const role of list) {
-          overwrites.push({
+      function allowRoles(list) {
+        for (const role of list.filter(Boolean)) {
+          permissions.push({
             id: role.id,
             allow: [
               PermissionFlagsBits.ViewChannel,
+              PermissionFlagsBits.SendMessages,
               PermissionFlagsBits.ReadMessageHistory,
-              ...(send ? [PermissionFlagsBits.SendMessages] : [])
+              PermissionFlagsBits.Connect,
+              PermissionFlagsBits.Speak
             ]
           });
         }
-      };
+      }
 
-      if (categoryName.includes('INFORMAÇÕES') ||
-          categoryName.includes('ENTRADA') ||
-          categoryName.includes('COMUNIDADE') ||
-          categoryName.includes('INFLUENCIADORES') ||
-          categoryName.includes('ATENDIMENTO')) {
-        overwrites[0].allow = [
+      const publicCategories = [
+        'INFORMAÇÕES',
+        'ENTRADA',
+        'COMUNIDADE',
+        'INFLUENCIADORES',
+        'ATENDIMENTO'
+      ];
+
+      if (publicCategories.some(item => name.includes(item))) {
+        permissions[0].allow = [
           PermissionFlagsBits.ViewChannel,
           PermissionFlagsBits.ReadMessageHistory
         ];
       }
 
-      if (categoryName.includes('ADMINISTRAÇÃO')) {
+      if (name.includes('ADMINISTRAÇÃO')) {
         allowRoles(managementRoles);
       }
 
-      if (categoryName.includes('POLÍCIA MILITAR')) {
+      if (name.includes('POLÍCIA MILITAR')) {
         allowRoles([...policeRoles, secretary]);
       }
 
-      if (categoryName.includes('RODOVIÁRIA')) {
+      if (name.includes('RODOVIÁRIA')) {
         allowRoles([...prfRoles, secretary]);
       }
 
-      if (categoryName.includes('EXÉRCITO')) {
+      if (name.includes('EXÉRCITO')) {
         allowRoles([...armyRoles, secretary]);
       }
 
-      if (categoryName.includes('CORREGEDORIAS')) {
-        // Denúncias podem ser visualizadas por todos.
-        // A análise interna permanece restrita à equipe autorizada.
-        overwrites[0].allow = [
-          PermissionFlagsBits.ViewChannel,
-          PermissionFlagsBits.ReadMessageHistory,
-          PermissionFlagsBits.SendMessages
-        ];
-
-        for (const role of managementRoles) {
-          overwrites.push({
-            id: role.id,
-            allow: [
-              PermissionFlagsBits.ViewChannel,
-              PermissionFlagsBits.SendMessages,
-              PermissionFlagsBits.ReadMessageHistory
-            ]
-          });
-        }
+      if (name.includes('CORREGEDORIAS')) {
+        // A categoria será restrita à administração.
+        // Os canais públicos de denúncia serão configurados
+        // individualmente em uma próxima etapa.
+        allowRoles(managementRoles);
       }
 
-      return overwrites;
+      return permissions;
     }
 
-    // Remover todos os canais e categorias existentes.
-    // Os cargos não serão excluídos.
-    for (const channel of guild.channels.cache.values()) {
-      await channel.delete('Reconstrução oficial do BH CITY');
-      await sleep(500);
+    // 4. Apagar canais antigos e categorias
+    // ATENÇÃO: esta etapa apaga mensagens e históricos.
+    const existingChannels = [...guild.channels.cache.values()];
+
+    const regularChannels = existingChannels.filter(
+      channel => channel.type !== ChannelType.GuildCategory
+    );
+
+    const categories = existingChannels.filter(
+      channel => channel.type === ChannelType.GuildCategory
+    );
+
+    for (const channel of regularChannels) {
+      await channel.delete('Reconstrução do BH CITY');
+      await sleep(400);
     }
 
-    // Recriar categorias e canais
-    for (const category of config.categories) {
-      const parent = await guild.channels.create({
-        name: category.name,
+    for (const category of categories) {
+      await category.delete('Reconstrução do BH CITY');
+      await sleep(400);
+    }
+
+    // 5. Criar categorias e canais
+    for (const categoryConfig of config.categories) {
+      const category = await guild.channels.create({
+        name: categoryConfig.name,
         type: ChannelType.GuildCategory,
-        permissionOverwrites: permissionsFor(category.name)
+        permissionOverwrites: getCategoryPermissions(
+          categoryConfig.name
+        ),
+        reason: 'Estrutura oficial do BH CITY'
       });
 
-      await sleep(500);
+      await sleep(400);
 
-      for (const channelName of category.channels) {
+      for (const channelName of categoryConfig.channels) {
         const isVoice =
           channelName.includes('🔊') ||
           channelName.includes('📡');
 
-        await guild.channels.create({
+        const channel = await guild.channels.create({
           name: channelName,
           type: isVoice
             ? ChannelType.GuildVoice
             : ChannelType.GuildText,
-          parent: parent.id
+          parent: category.id,
+          permissionOverwrites: category.permissionOverwrites.cache.map(
+            overwrite => ({
+              id: overwrite.id,
+              type: overwrite.type,
+              allow: overwrite.allow.bitfield,
+              deny: overwrite.deny.bitfield
+            })
+          ),
+          reason: 'Estrutura oficial do BH CITY'
         });
 
-        await sleep(500);
+        await sleep(400);
       }
     }
 
     await interaction.editReply(
-      '✅ Estrutura básica do BH CITY reconstruída! Os cargos existentes foram preservados.'
+      '✅ Estrutura básica do BH CITY criada com sucesso! Os cargos existentes foram preservados.'
     );
 
+    console.log('🏙️ Reconstrução do BH CITY concluída.');
+
   } catch (error) {
-    console.error('Erro na configuração:', error);
+    console.error('Erro na reconstrução:', error);
 
     await interaction.editReply(
-      '❌ Ocorreu um erro. Confira os logs do Railway.'
+      '❌ Erro durante a reconstrução. Consulte os logs do Railway.'
     );
   }
 });
 
+// 6. Registrar comandos e iniciar o bot
 async function start() {
   const token = process.env.DISCORD_TOKEN;
   const clientId = process.env.CLIENT_ID;
+  const guildId = process.env.GUILD_ID;
 
-  if (!token || !clientId) {
-    throw new Error('DISCORD_TOKEN ou CLIENT_ID não configurado.');
+  if (!token || !clientId || !guildId) {
+    throw new Error('Variáveis do Discord não configuradas no Railway.');
   }
 
   const rest = new REST({ version: '10' }).setToken(token);
 
   await rest.put(
-    Routes.applicationGuildCommands(clientId, process.env.GUILD_ID),
-    { body: commands.map(command => command.toJSON()) }
+    Routes.applicationGuildCommands(clientId, guildId),
+    {
+      body: commands.map(command => command.toJSON())
+    }
   );
+
+  console.log('✅ Comandos registrados.');
 
   await client.login(token);
 }
 
-start().catch(console.error);
+start().catch(error => {
+  console.error('Falha ao iniciar o BH CITY:', error);
+  process.exit(1);
+});
