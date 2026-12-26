@@ -6,10 +6,13 @@ const {
   REST,
   Routes,
   PermissionFlagsBits,
-  ChannelType,
+  ModalBuilder,
+  TextInputBuilder,
+  TextInputStyle,
   ActionRowBuilder,
   ButtonBuilder,
-  ButtonStyle
+  ButtonStyle,
+  EmbedBuilder
 } = require('discord.js');
 
 const config = require('./config');
@@ -18,399 +21,379 @@ const client = new Client({
   intents: [GatewayIntentBits.Guilds]
 });
 
-let configuring = false;
-
 const commands = [
   new SlashCommandBuilder()
     .setName('ping')
     .setDescription('Verifica se o BH CITY está online'),
 
   new SlashCommandBuilder()
-    .setName('configurar')
-    .setDescription('Reconstrói a estrutura do BH CITY')
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .setName('cadastro')
+    .setDescription('Inicia seu cadastro no BH CITY')
 ];
 
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const STAFF_ROLES = [
+  '👑 Dono do Jogo',
+  '🏛️ Secretário de Segurança Pública',
+  '⚙️ Administrador Geral',
+  '🛡️ Moderador Geral'
+];
+
+function isStaff(member) {
+  return STAFF_ROLES.some(name =>
+    member.roles.cache.some(role => role.name === name)
+  );
+}
+
+async function findChannel(guild, name) {
+  await guild.channels.fetch();
+
+  return guild.channels.cache.find(
+    channel => channel.name === name
+  );
+}
 
 client.once('ready', () => {
   console.log(`🏙️ BH CITY conectado como ${client.user.tag}`);
 });
 
-function getRole(guild, roles, name) {
-  return roles[name] || null;
-}
+client.on('interactionCreate', async interaction => {
+  try {
 
-async function createRoles(guild) {
-  const roles = {};
+    // COMANDOS
+    if (interaction.isChatInputCommand()) {
 
-  for (const item of config.roles) {
-    let role = guild.roles.cache.find(r => r.name === item.name);
+      if (interaction.commandName === 'ping') {
+        return interaction.reply({
+          content: '🏙️ BH CITY está online!',
+          ephemeral: true
+        });
+      }
 
-    if (!role) {
-      role = await guild.roles.create({
-        name: item.name,
-        reason: 'Estrutura oficial do BH CITY'
-      });
-    }
+      if (interaction.commandName === 'cadastro') {
+        const button = new ButtonBuilder()
+          .setCustomId('cadastro_iniciar')
+          .setLabel('Iniciar cadastro')
+          .setEmoji('📝')
+          .setStyle(ButtonStyle.Primary);
 
-    roles[item.name] = role;
-    await sleep(250);
-  }
+        const row = new ActionRowBuilder().addComponents(button);
 
-  // Atualiza o cache de cargos.
-  await guild.roles.fetch();
-
-  for (const item of config.roles) {
-    const role = guild.roles.cache.find(r => r.name === item.name);
-    if (role) roles[item.name] = role;
-  }
-
-  // Atribui o cargo de dono ao proprietário do servidor.
-  const owner = await guild.fetchOwner();
-  const ownerRole = roles['👑 Dono do Jogo'];
-
-  if (ownerRole && !owner.roles.cache.has(ownerRole.id)) {
-    await owner.roles.add(ownerRole);
-  }
-
-  return roles;
-}
-
-function getRolesByPrefix(prefix, roles) {
-  return config.roles
-    .filter(item => item.name.startsWith(prefix))
-    .map(item => roles[item.name])
-    .filter(Boolean);
-}
-
-function buildPermissions(categoryName, roles, guild) {
-  const everyone = guild.roles.everyone;
-
-  const owner = roles['👑 Dono do Jogo'];
-  const secretary = roles['🏛️ Secretário de Segurança Pública'];
-  const admin = roles['⚙️ Administrador Geral'];
-  const moderator = roles['🛡️ Moderador Geral'];
-
-  const staff = [owner, admin, moderator].filter(Boolean);
-  const management = [owner, secretary, admin, moderator].filter(Boolean);
-
-  const overwrites = [
-    {
-      id: everyone.id,
-      deny: [PermissionFlagsBits.ViewChannel]
-    }
-  ];
-
-  for (const role of staff) {
-    overwrites.push({
-      id: role.id,
-      allow: [
-        PermissionFlagsBits.ViewChannel,
-        PermissionFlagsBits.SendMessages,
-        PermissionFlagsBits.ReadMessageHistory,
-        PermissionFlagsBits.Connect,
-        PermissionFlagsBits.Speak
-      ]
-    });
-  }
-
-  const publicCategories = [
-    'INFORMAÇÕES',
-    'ENTRADA',
-    'COMUNIDADE',
-    'INFLUENCIADORES',
-    'ATENDIMENTO'
-  ];
-
-  if (publicCategories.some(name => categoryName.includes(name))) {
-    overwrites.push({
-      id: everyone.id,
-      allow: [
-        PermissionFlagsBits.ViewChannel,
-        PermissionFlagsBits.ReadMessageHistory
-      ]
-    });
-  }
-
-  if (categoryName.includes('ADMINISTRAÇÃO')) {
-    for (const role of management) {
-      overwrites.push({
-        id: role.id,
-        allow: [
-          PermissionFlagsBits.ViewChannel,
-          PermissionFlagsBits.SendMessages,
-          PermissionFlagsBits.ReadMessageHistory
-        ]
-      });
-    }
-  }
-
-  const corporations = [
-    {
-      category: 'POLÍCIA MILITAR',
-      prefix: '🚔 PMMG |'
-    },
-    {
-      category: 'RODOVIÁRIA',
-      prefix: '🚨 PRF |'
-    },
-    {
-      category: 'EXÉRCITO',
-      prefix: '🪖 EB |'
-    }
-  ];
-
-  for (const corporation of corporations) {
-    if (categoryName.includes(corporation.category)) {
-      const corporationRoles = getRolesByPrefix(
-        corporation.prefix,
-        roles
-      );
-
-      const secretaryRole = roles['🏛️ Secretário de Segurança Pública'];
-
-      for (const role of [...corporationRoles, secretaryRole].filter(Boolean)) {
-        overwrites.push({
-          id: role.id,
-          allow: [
-            PermissionFlagsBits.ViewChannel,
-            PermissionFlagsBits.SendMessages,
-            PermissionFlagsBits.ReadMessageHistory,
-            PermissionFlagsBits.Connect,
-            PermissionFlagsBits.Speak
-          ]
+        return interaction.reply({
+          content:
+            '🏙️ **CADASTRO OFICIAL — BH CITY**\n\n' +
+            'Clique no botão abaixo para preencher seu cadastro.\n' +
+            'A equipe analisará suas respostas e enviará o resultado.',
+          components: [row],
+          ephemeral: true
         });
       }
     }
-  }
 
-  // Corregedorias permanecem privadas nesta etapa.
-  if (categoryName.includes('CORREGEDORIAS')) {
-    for (const role of management) {
-      overwrites.push({
-        id: role.id,
-        allow: [
-          PermissionFlagsBits.ViewChannel,
-          PermissionFlagsBits.SendMessages,
-          PermissionFlagsBits.ReadMessageHistory
-        ]
+    // BOTÃO DE INICIAR CADASTRO
+    if (
+      interaction.isButton() &&
+      interaction.customId === 'cadastro_iniciar'
+    ) {
+      const modal = new ModalBuilder()
+        .setCustomId('cadastro_formulario')
+        .setTitle('Cadastro BH CITY');
+
+      const personagem = new TextInputBuilder()
+        .setCustomId('personagem')
+        .setLabel('Nome do personagem no RP')
+        .setStyle(TextInputStyle.Short)
+        .setMaxLength(40)
+        .setRequired(true);
+
+      const roblox = new TextInputBuilder()
+        .setCustomId('roblox')
+        .setLabel('Usuário do Roblox')
+        .setStyle(TextInputStyle.Short)
+        .setMaxLength(40)
+        .setRequired(true);
+
+      const experiencia = new TextInputBuilder()
+        .setCustomId('experiencia')
+        .setLabel('Qual sua experiência com roleplay?')
+        .setStyle(TextInputStyle.Paragraph)
+        .setMaxLength(500)
+        .setRequired(true);
+
+      const apresentacao = new TextInputBuilder()
+        .setCustomId('apresentacao')
+        .setLabel('Apresente seu personagem')
+        .setStyle(TextInputStyle.Paragraph)
+        .setMaxLength(500)
+        .setRequired(true);
+
+      modal.addComponents(
+        new ActionRowBuilder().addComponents(personagem),
+        new ActionRowBuilder().addComponents(roblox),
+        new ActionRowBuilder().addComponents(experiencia),
+        new ActionRowBuilder().addComponents(apresentacao)
+      );
+
+      return interaction.showModal(modal);
+    }
+
+    // RECEBER FORMULÁRIO
+    if (
+      interaction.isModalSubmit() &&
+      interaction.customId === 'cadastro_formulario'
+    ) {
+      await interaction.deferReply({ ephemeral: true });
+
+      const queue = await findChannel(
+        interaction.guild,
+        '📥・fila-de-cadastros'
+      );
+
+      if (!queue || !queue.isTextBased()) {
+        return interaction.editReply(
+          '❌ A fila de cadastros não foi encontrada. Avise a administração.'
+        );
+      }
+
+      const personagem = interaction.fields.getTextInputValue('personagem');
+      const roblox = interaction.fields.getTextInputValue('roblox');
+      const experiencia = interaction.fields.getTextInputValue('experiencia');
+      const apresentacao = interaction.fields.getTextInputValue('apresentacao');
+
+      const embed = new EmbedBuilder()
+        .setColor(0x3498db)
+        .setTitle('📝 NOVO CADASTRO — BH CITY')
+        .setDescription('Um novo membro solicitou entrada no servidor.')
+        .addFields(
+          {
+            name: '👤 Usuário Discord',
+            value: `${interaction.user.tag} (${interaction.user.id})`
+          },
+          {
+            name: '🎭 Personagem',
+            value: personagem
+          },
+          {
+            name: '🎮 Roblox',
+            value: roblox
+          },
+          {
+            name: '📚 Experiência em RP',
+            value: experiencia
+          },
+          {
+            name: '📋 Apresentação',
+            value: apresentacao
+          },
+          {
+            name: '📌 Situação',
+            value: 'Aguardando análise'
+          }
+        )
+        .setFooter({
+          text: `BH CITY • Cadastro • ID ${interaction.user.id}`
+        })
+        .setTimestamp();
+
+      const buttons = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`cadastro_aprovar:${interaction.user.id}`)
+          .setLabel('Aprovar')
+          .setEmoji('✅')
+          .setStyle(ButtonStyle.Success),
+
+        new ButtonBuilder()
+          .setCustomId(`cadastro_reprovar:${interaction.user.id}`)
+          .setLabel('Reprovar')
+          .setEmoji('❌')
+          .setStyle(ButtonStyle.Danger)
+      );
+
+      await queue.send({
+        embeds: [embed],
+        components: [buttons]
       });
+
+      return interaction.editReply(
+        '✅ Seu cadastro foi enviado para análise da administração!'
+      );
     }
-  }
 
-  return overwrites;
-}
+    // APROVAR CADASTRO
+    if (
+      interaction.isButton() &&
+      interaction.customId.startsWith('cadastro_aprovar:')
+    ) {
+      if (!isStaff(interaction.member)) {
+        return interaction.reply({
+          content: '⛔ Você não tem autorização para analisar cadastros.',
+          ephemeral: true
+        });
+      }
 
-function getChannelPermissions(category, channelName, guild) {
-  const permissions = category.permissionOverwrites.cache.map(overwrite => ({
-    id: overwrite.id,
-    allow: overwrite.allow.bitfield,
-    deny: overwrite.deny.bitfield
-  }));
+      const userId = interaction.customId.split(':')[1];
+      const member = await interaction.guild.members.fetch(userId).catch(() => null);
 
-  const publicChatChannels = [
-    '💬・chat-geral',
-    '📸・mídia',
-    '🤝・parcerias',
-    '📊・enquetes',
-    '❓・ajuda'
-  ];
+      if (!member) {
+        return interaction.reply({
+          content: '❌ Não foi possível encontrar esse membro no servidor.',
+          ephemeral: true
+        });
+      }
 
-  if (publicChatChannels.includes(channelName)) {
-    const everyone = guild.roles.everyone;
+      const citizenRole = interaction.guild.roles.cache.find(
+        role => role.name === '👤 Cidadão'
+      );
 
-    permissions.push({
-      id: everyone.id,
-      allow: [
-        PermissionFlagsBits.ViewChannel,
-        PermissionFlagsBits.ReadMessageHistory,
-        PermissionFlagsBits.SendMessages
-      ]
-    });
-  }
+      if (!citizenRole) {
+        return interaction.reply({
+          content: '❌ O cargo 👤 Cidadão não foi encontrado.',
+          ephemeral: true
+        });
+      }
 
-  return permissions;
-}
+      await member.roles.add(citizenRole);
 
-async function rebuildServer(guild) {
-  console.log('🏗️ Iniciando reconstrução do BH CITY.');
+      const oldEmbed = EmbedBuilder.from(interaction.message.embeds[0]);
 
-  // 1. Criar os cargos e atribuir o cargo de dono.
-  const roles = await createRoles(guild);
+      oldEmbed
+        .setColor(0x2ecc71)
+        .spliceFields(5, 1, {
+          name: '📌 Situação',
+          value: `✅ Aprovado por ${interaction.user.tag}`
+        });
 
-  // 2. Buscar os canais existentes.
-  await guild.channels.fetch();
-
-  const existingChannels = [...guild.channels.cache.values()];
-
-  // 3. Apagar todos os canais e categorias.
-  // Os cargos existentes são preservados.
-  for (const channel of existingChannels) {
-    if (channel.type !== ChannelType.GuildCategory) {
-      await channel.delete('Reconstrução oficial do BH CITY');
-      await sleep(300);
-    }
-  }
-
-  for (const channel of existingChannels) {
-    if (channel.type === ChannelType.GuildCategory) {
-      await channel.delete('Reconstrução oficial do BH CITY');
-      await sleep(300);
-    }
-  }
-
-  // 4. Criar as categorias e seus canais.
-  for (const categoryConfig of config.categories) {
-    const category = await guild.channels.create({
-      name: categoryConfig.name,
-      type: ChannelType.GuildCategory,
-      permissionOverwrites: buildPermissions(
-        categoryConfig.name,
-        roles,
-        guild
-      ),
-      reason: 'Estrutura oficial do BH CITY'
-    });
-
-    await sleep(300);
-
-    for (const channelName of categoryConfig.channels) {
-      const isVoice = channelName.includes('🔊');
-
-      await guild.channels.create({
-        name: channelName,
-        type: isVoice
-          ? ChannelType.GuildVoice
-          : ChannelType.GuildText,
-        parent: category.id,
-        permissionOverwrites: getChannelPermissions(
-          category,
-          channelName,
-          guild
-        ),
-        reason: 'Estrutura oficial do BH CITY'
-      });
-
-      await sleep(300);
-    }
-  }
-
-  console.log('✅ Reconstrução básica concluída.');
-}
-
-client.on('interactionCreate', async interaction => {
-  if (!interaction.isChatInputCommand()) return;
-
-  if (interaction.commandName === 'ping') {
-    return interaction.reply({
-      content: '🏙️ BH CITY está online!',
-      ephemeral: true
-    });
-  }
-
-  if (interaction.commandName !== 'configurar') return;
-
-  if (!interaction.guild) {
-    return interaction.reply({
-      content: 'Este comando só pode ser usado dentro do servidor.',
-      ephemeral: true
-    });
-  }
-
-  if (interaction.guild.ownerId !== interaction.user.id) {
-    return interaction.reply({
-      content: '⛔ Somente o proprietário do servidor pode executar esta configuração.',
-      ephemeral: true
-    });
-  }
-
-  if (configuring) {
-    return interaction.reply({
-      content: '⏳ Já existe uma configuração em andamento.',
-      ephemeral: true
-    });
-  }
-
-  const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId('bhcity_confirm_config')
-      .setLabel('Confirmar reconstrução')
-      .setStyle(ButtonStyle.Danger),
-
-    new ButtonBuilder()
-      .setCustomId('bhcity_cancel_config')
-      .setLabel('Cancelar')
-      .setStyle(ButtonStyle.Secondary)
-  );
-
-  await interaction.reply({
-    content:
-      '⚠️ **ATENÇÃO: RECONSTRUÇÃO DO BH CITY**\n\n' +
-      'Esta operação apagará TODOS os canais e categorias atuais do servidor, incluindo mensagens e históricos.\n\n' +
-      'Os cargos existentes serão preservados. Novos cargos e canais serão criados conforme a configuração.\n\n' +
-      'Deseja realmente continuar?',
-    components: [row],
-    ephemeral: true
-  });
-
-  const message = await interaction.fetchReply();
-
-  try {
-    const confirmation = await message.awaitMessageComponent({
-      time: 60000,
-      filter: button =>
-        button.user.id === interaction.user.id
-    });
-
-    if (confirmation.customId === 'bhcity_cancel_config') {
-      return confirmation.update({
-        content: '❎ Configuração cancelada. Nenhum canal foi apagado.',
+      await interaction.update({
+        embeds: [oldEmbed],
         components: []
       });
+
+      await member.send(
+        '🎉 Seu cadastro no **BH CITY** foi aprovado! Você recebeu o cargo de cidadão.'
+      ).catch(() => {});
+
+      return;
     }
 
-    if (confirmation.customId !== 'bhcity_confirm_config') return;
+    // ABRIR FORMULÁRIO DE REPROVAÇÃO
+    if (
+      interaction.isButton() &&
+      interaction.customId.startsWith('cadastro_reprovar:')
+    ) {
+      if (!isStaff(interaction.member)) {
+        return interaction.reply({
+          content: '⛔ Você não tem autorização para analisar cadastros.',
+          ephemeral: true
+        });
+      }
 
-    if (configuring) {
-      return confirmation.update({
-        content: '⏳ Já existe uma configuração em andamento.',
-        components: []
-      });
+      const userId = interaction.customId.split(':')[1];
+
+      const modal = new ModalBuilder()
+        .setCustomId(`cadastro_justificativa:${userId}`)
+        .setTitle('Reprovar cadastro');
+
+      const motivo = new TextInputBuilder()
+        .setCustomId('motivo')
+        .setLabel('Justificativa da reprovação')
+        .setStyle(TextInputStyle.Paragraph)
+        .setMaxLength(500)
+        .setRequired(true);
+
+      modal.addComponents(
+        new ActionRowBuilder().addComponents(motivo)
+      );
+
+      return interaction.showModal(modal);
     }
 
-    configuring = true;
+    // CONFIRMAR REPROVAÇÃO
+    if (
+      interaction.isModalSubmit() &&
+      interaction.customId.startsWith('cadastro_justificativa:')
+    ) {
+      if (!isStaff(interaction.member)) {
+        return interaction.reply({
+          content: '⛔ Você não tem autorização para analisar cadastros.',
+          ephemeral: true
+        });
+      }
 
-    await confirmation.update({
-      content: '🏗️ Reconstrução iniciada. Aguarde a conclusão.',
-      components: []
-    });
+      await interaction.deferReply({ ephemeral: true });
 
-    try {
-      await rebuildServer(interaction.guild);
+      const userId = interaction.customId.split(':')[1];
+      const motivo = interaction.fields.getTextInputValue('motivo');
 
-      await interaction.editReply({
-        content:
-          '✅ Estrutura básica do BH CITY criada.\n\n' +
-          'Os cargos existentes foram preservados. Os sistemas de cadastro, tickets, denúncias e influenciadores ainda serão desenvolvidos nas próximas etapas.',
+      const member = await interaction.guild.members.fetch(userId).catch(() => null);
+
+      const oldEmbed = EmbedBuilder.from(
+        interaction.message?.embeds?.[0] || new EmbedBuilder()
+      );
+
+      // A mensagem original é localizada na fila pelo ID do usuário.
+      const queue = await findChannel(
+        interaction.guild,
+        '📥・fila-de-cadastros'
+      );
+
+      if (!queue || !queue.isTextBased()) {
+        return interaction.editReply('❌ Fila de cadastros não encontrada.');
+      }
+
+      const messages = await queue.messages.fetch({ limit: 100 });
+
+      const target = messages.find(message =>
+        message.embeds.some(embed =>
+          embed.footer?.text?.includes(`ID ${userId}`)
+        )
+      );
+
+      if (!target) {
+        return interaction.editReply(
+          '❌ Não encontrei o cadastro original na fila.'
+        );
+      }
+
+      const embed = EmbedBuilder.from(target.embeds[0])
+        .setColor(0xe74c3c)
+        .spliceFields(5, 1, {
+          name: '📌 Situação',
+          value: `❌ Reprovado por ${interaction.user.tag}`
+        })
+        .addFields({
+          name: '📝 Justificativa',
+          value: motivo
+        });
+
+      await target.edit({
+        embeds: [embed],
         components: []
       });
-    } catch (error) {
-      console.error('Erro na reconstrução:', error);
 
-      await interaction.editReply({
-        content:
-          '❌ Ocorreu um erro durante a reconstrução. Consulte os logs do Railway. O servidor pode ter ficado parcialmente configurado.',
-        components: []
-      });
-    } finally {
-      configuring = false;
+      if (member) {
+        await member.send(
+          `❌ Seu cadastro no **BH CITY** não foi aprovado.\n\n**Justificativa:** ${motivo}`
+        ).catch(() => {});
+      }
+
+      return interaction.editReply('✅ Reprovação registrada com sucesso.');
     }
-  } catch {
-    await interaction.editReply({
-      content: '⌛ Tempo de confirmação expirado. Nenhuma alteração foi realizada.',
-      components: []
-    }).catch(() => {});
+
+  } catch (error) {
+    console.error('Erro na interação:', error);
+
+    const message = '❌ Ocorreu um erro ao processar esta ação. Consulte os logs do bot.';
+
+    if (interaction.deferred || interaction.replied) {
+      await interaction.followUp({
+        content: message,
+        ephemeral: true
+      }).catch(() => {});
+    } else {
+      await interaction.reply({
+        content: message,
+        ephemeral: true
+      }).catch(() => {});
+    }
   }
 });
 
