@@ -5,6 +5,7 @@
   "description": "Bot oficial do servidor BH CITY RP",
   "main": "src/bot.js",
   "scripts": {
+    "prestart": "node src/deploy-commands.js",
     "deploy": "node src/deploy-commands.js",
     "start": "node src/bot.js",
     "check": "node --check src/bot.js && node --check src/config.js && node --check src/deploy-commands.js"
